@@ -1,4 +1,3 @@
-import html
 import os
 from contextlib import asynccontextmanager
 from typing import Any
@@ -7,6 +6,8 @@ import httpx
 from fastapi import FastAPI, HTTPException, Response, status
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
+
+from app.views import TaskItem, render_dashboard
 
 
 class TaskCreateRequest(BaseModel):
@@ -78,17 +79,17 @@ def create_app(
         )
 
     @app.get("/api/tasks")
-    async def list_tasks() -> list[dict[str, Any]]:
+    async def list_tasks() -> list[TaskItem]:
         resp = await _forward("GET", "/tasks")
         return resp.json()
 
     @app.post("/api/tasks", status_code=status.HTTP_201_CREATED)
-    async def create_task(payload: TaskCreateRequest) -> dict[str, Any]:
+    async def create_task(payload: TaskCreateRequest) -> TaskItem:
         resp = await _forward("POST", "/tasks", json_body=payload.model_dump())
         return resp.json()
 
     @app.patch("/api/tasks/{task_id}")
-    async def update_task(task_id: int, payload: TaskUpdateRequest) -> dict[str, Any]:
+    async def update_task(task_id: int, payload: TaskUpdateRequest) -> TaskItem:
         resp = await _forward("PATCH", f"/tasks/{task_id}", json_body=payload.model_dump())
         return resp.json()
 
@@ -99,30 +100,14 @@ def create_app(
 
     @app.get("/", response_class=HTMLResponse)
     async def dashboard() -> str:
-        tasks: list[dict[str, Any]] = []
+        tasks: list[TaskItem] = []
         upstream_status = "healthy"
         try:
             resp = await _forward("GET", "/tasks")
             tasks = resp.json()
         except HTTPException:
             upstream_status = "unreachable"
-
-        rows = "".join(
-            f"<li><strong>#{int(t['id'])}</strong> "
-            f"{html.escape(str(t['title']))} "
-            f"(<em>{html.escape(str(t['owner']))}</em>) - "
-            f"{'DONE' if t.get('done') else 'OPEN'}</li>"
-            for t in tasks
-        )
-        list_html = f"<ul>{rows}</ul>" if rows else "<p>No tasks yet.</p>"
-        return (
-            "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
-            "<title>NT548 Microservices Task Dashboard</title></head><body>"
-            "<h1>NT548 Lab 2 - Microservices Task Dashboard</h1>"
-            f"<p>Gateway: ok | Upstream task-service: {html.escape(upstream_status)}</p>"
-            f"{list_html}"
-            "</body></html>"
-        )
+        return render_dashboard(tasks, upstream_status)
 
     return app
 

@@ -9,11 +9,7 @@ Parameters:
   InstanceType:
     Type: String
     Default: t3.micro
-    AllowedValues:
-      - t3.micro
-      - t3.small
-      - t2.micro
-    Description: EC2 instance type
+    Description: EBS-optimized EC2 instance type (validated at parent stack)
   KeyName:
     Type: String
     Default: ''

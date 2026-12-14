@@ -6,11 +6,13 @@ on:
     paths:
       - "cau1-terraform/**"
       - ".github/workflows/terraform.yml"
+      - ".github/actions/terraform-aws-init/**"
   push:
     branches: [main]
     paths:
       - "cau1-terraform/**"
       - ".github/workflows/terraform.yml"
+      - ".github/actions/terraform-aws-init/**"
   workflow_dispatch:
     inputs:
       action:
@@ -89,54 +91,24 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Verify required AWS and Terraform configuration
-        shell: bash
-        run: |
-          if [ -z "${{ vars.TF_STATE_BUCKET }}" ]; then
-            echo "::error::GitHub Variable TF_STATE_BUCKET is required (see README.md)."
-            exit 1
-          fi
-          if [ -z "${{ vars.AWS_ROLE_ARN }}" ] && [ -z "${{ secrets.AWS_ACCESS_KEY_ID }}" ]; then
-            echo "::error::Configure either vars.AWS_ROLE_ARN (OIDC) or secrets.AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY."
-            exit 1
-          fi
-
-      - name: Configure AWS Credentials (OIDC)
-        if: vars.AWS_ROLE_ARN != ''
-        uses: aws-actions/configure-aws-credentials@v4
+      - name: Setup Terraform & AWS S3 Backend
+        uses: ./.github/actions/terraform-aws-init
         with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: Configure AWS Credentials (Access Keys Fallback)
-        if: vars.AWS_ROLE_ARN == ''
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
-
-      - name: Terraform Init (S3 Remote Backend)
-        working-directory: ${{ env.TF_WORKING_DIR }}
-        run: |
-          terraform init -input=false \
-            -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
-            -backend-config="key=cau1/terraform.tfstate" \
-            -backend-config="region=${{ env.AWS_REGION }}" \
-            -backend-config="encrypt=true" \
-            -backend-config="use_lockfile=true"
+          tf_working_dir: ${{ env.TF_WORKING_DIR }}
+          tf_version: ${{ env.TF_VERSION }}
+          aws_region: ${{ env.AWS_REGION }}
+          tf_state_bucket: ${{ vars.TF_STATE_BUCKET }}
+          aws_role_arn: ${{ vars.AWS_ROLE_ARN }}
+          aws_access_key_id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws_secret_access_key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          ec2_key_name: ${{ secrets.EC2_KEY_NAME }}
+          my_ip_cidr: ${{ secrets.MY_IP_CIDR }}
 
       - name: Terraform Plan
         working-directory: ${{ env.TF_WORKING_DIR }}
         env:
           TF_VAR_region: ${{ env.AWS_REGION }}
           TF_VAR_key_name: ${{ secrets.EC2_KEY_NAME }}
-          TF_VAR_my_ip_cidr: ${{ secrets.MY_IP_CIDR }}
         run: terraform plan -input=false -no-color -out=tfplan
 
       - name: Upload Terraform Plan Artifact
@@ -158,35 +130,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Configure AWS Credentials (OIDC)
-        if: vars.AWS_ROLE_ARN != ''
-        uses: aws-actions/configure-aws-credentials@v4
+      - name: Setup Terraform & AWS S3 Backend
+        uses: ./.github/actions/terraform-aws-init
         with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: Configure AWS Credentials (Access Keys Fallback)
-        if: vars.AWS_ROLE_ARN == ''
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
-
-      - name: Terraform Init (S3 Remote Backend)
-        working-directory: ${{ env.TF_WORKING_DIR }}
-        run: |
-          terraform init -input=false \
-            -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
-            -backend-config="key=cau1/terraform.tfstate" \
-            -backend-config="region=${{ env.AWS_REGION }}" \
-            -backend-config="encrypt=true" \
-            -backend-config="use_lockfile=true"
+          tf_working_dir: ${{ env.TF_WORKING_DIR }}
+          tf_version: ${{ env.TF_VERSION }}
+          aws_region: ${{ env.AWS_REGION }}
+          tf_state_bucket: ${{ vars.TF_STATE_BUCKET }}
+          aws_role_arn: ${{ vars.AWS_ROLE_ARN }}
+          aws_access_key_id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws_secret_access_key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          ec2_key_name: ${{ secrets.EC2_KEY_NAME }}
+          my_ip_cidr: ${{ secrets.MY_IP_CIDR }}
 
       - name: Download Terraform Plan Artifact
         uses: actions/download-artifact@v4
@@ -216,40 +171,22 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Configure AWS Credentials (OIDC)
-        if: vars.AWS_ROLE_ARN != ''
-        uses: aws-actions/configure-aws-credentials@v4
+      - name: Setup Terraform & AWS S3 Backend
+        uses: ./.github/actions/terraform-aws-init
         with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: Configure AWS Credentials (Access Keys Fallback)
-        if: vars.AWS_ROLE_ARN == ''
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
-
-      - name: Terraform Init (S3 Remote Backend)
-        working-directory: ${{ env.TF_WORKING_DIR }}
-        run: |
-          terraform init -input=false \
-            -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
-            -backend-config="key=cau1/terraform.tfstate" \
-            -backend-config="region=${{ env.AWS_REGION }}" \
-            -backend-config="encrypt=true" \
-            -backend-config="use_lockfile=true"
+          tf_working_dir: ${{ env.TF_WORKING_DIR }}
+          tf_version: ${{ env.TF_VERSION }}
+          aws_region: ${{ env.AWS_REGION }}
+          tf_state_bucket: ${{ vars.TF_STATE_BUCKET }}
+          aws_role_arn: ${{ vars.AWS_ROLE_ARN }}
+          aws_access_key_id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws_secret_access_key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          ec2_key_name: ${{ secrets.EC2_KEY_NAME }}
+          my_ip_cidr: ${{ secrets.MY_IP_CIDR }}
 
       - name: Terraform Destroy
         working-directory: ${{ env.TF_WORKING_DIR }}
         env:
           TF_VAR_region: ${{ env.AWS_REGION }}
           TF_VAR_key_name: ${{ secrets.EC2_KEY_NAME }}
-          TF_VAR_my_ip_cidr: ${{ secrets.MY_IP_CIDR }}
         run: terraform destroy -input=false -auto-approve

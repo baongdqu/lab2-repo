@@ -103,7 +103,7 @@ Resources:
                   - logs:CreateLogStream
                   - logs:PutLogEvents
                 Resource:
-                  - !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/codebuild/${ProjectName}-*'
+                  - !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/codebuild/${ProjectName}-*'
               - Sid: ArtifactBucketAccess
                 Effect: Allow
                 Action:
@@ -130,8 +130,8 @@ Resources:
                   - s3:PutBucketTagging
                   - s3:PutBucketPublicAccessBlock
                 Resource:
-                  - 'arn:aws:s3:::tcat-*'
-                  - 'arn:aws:s3:::tcat-*/*'
+                  - !Sub 'arn:${AWS::Partition}:s3:::tcat-*'
+                  - !Sub 'arn:${AWS::Partition}:s3:::tcat-*/*'
               - Sid: TaskcatCloudFormationStacks
                 Effect: Allow
                 Action:
@@ -143,7 +143,7 @@ Resources:
                   - cloudformation:GetTemplate
                   - cloudformation:ValidateTemplate
                 Resource:
-                  - !Sub 'arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/tCaT-*'
+                  - !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/tCaT-*'
               - Sid: TaskcatReadAndBaselineProvisioning
                 Effect: Allow
                 Action:
@@ -186,8 +186,8 @@ Resources:
                   - cloudformation:UpdateStack
                   - cloudformation:GetTemplate
                 Resource:
-                  - !Sub 'arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${BaselineStackName}/*'
-                  - !Sub 'arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${BaselineStackName}-*/*'
+                  - !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${BaselineStackName}/*'
+                  - !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${BaselineStackName}-*/*'
               - Sid: ProvisionBaselineAwsResources
                 Effect: Allow
                 Action:
@@ -253,7 +253,7 @@ Resources:
                   - cloudformation:SetStackPolicy
                   - cloudformation:ValidateTemplate
                 Resource:
-                  - !Sub 'arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${BaselineStackName}/*'
+                  - !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${BaselineStackName}/*'
               - Sid: PassCloudFormationDeployRole
                 Effect: Allow
                 Action: iam:PassRole
@@ -362,7 +362,7 @@ Resources:
             Statement:
               - Effect: Allow
                 Action: codepipeline:StartPipelineExecution
-                Resource: !Sub 'arn:aws:codepipeline:${AWS::Region}:${AWS::AccountId}:${DeliveryPipeline}'
+                Resource: !Sub 'arn:${AWS::Partition}:codepipeline:${AWS::Region}:${AWS::AccountId}:${DeliveryPipeline}'
 
   CodeCommitChangeRule:
     Type: AWS::Events::Rule
@@ -386,7 +386,7 @@ Resources:
             - !Ref BranchName
       State: ENABLED
       Targets:
-        - Arn: !Sub 'arn:aws:codepipeline:${AWS::Region}:${AWS::AccountId}:${DeliveryPipeline}'
+        - Arn: !Sub 'arn:${AWS::Partition}:codepipeline:${AWS::Region}:${AWS::AccountId}:${DeliveryPipeline}'
           Id: CodePipelineTarget
           RoleArn: !GetAtt EventBridgePipelineRole.Arn
 

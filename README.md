@@ -246,7 +246,11 @@ Run these steps immediately after verification and screenshot capture so no AWS 
 
 1. **Câu 1 Teardown**:
    - Run GitHub Actions `workflow_dispatch` with `action=destroy` (or `terraform -chdir=cau1-terraform destroy`).
-   - Optionally destroy the remote state bucket after confirming state is empty: `terraform -chdir=cau1-terraform/bootstrap destroy -var="force_destroy=true"`.
+   - Optionally destroy the remote state bucket after confirming state is empty:
+     ```bash
+     terraform -chdir=cau1-terraform/bootstrap apply -auto-approve -var="force_destroy=true"
+     terraform -chdir=cau1-terraform/bootstrap destroy -auto-approve -var="force_destroy=true"
+     ```
 2. **Câu 2 Teardown** (strict order):
    ```bash
    # 1. Delete Baseline Infrastructure deployed by CodePipeline

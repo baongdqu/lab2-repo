@@ -1,3 +1,17 @@
+def testService(String serviceName) {
+    dir("cau3-microservices-cicd/services/${serviceName}") {
+        sh """
+            python3 -m venv .venv
+            . .venv/bin/activate
+            pip install --quiet -r requirements-dev.txt
+            PYTHONPATH=. pytest -v \\
+              --junitxml=junit-${serviceName}.xml \\
+              --cov=app --cov-report=xml:coverage.xml
+        """
+    }
+    junit "cau3-microservices-cicd/services/${serviceName}/junit-${serviceName}.xml"
+}
+
 pipeline {
     agent any
 
@@ -33,41 +47,13 @@ pipeline {
             parallel {
                 stage('Test task-service') {
                     steps {
-                        dir('cau3-microservices-cicd/services/task-service') {
-                            sh '''
-                                python3 -m venv .venv
-                                . .venv/bin/activate
-                                pip install --quiet -r requirements-dev.txt
-                                PYTHONPATH=. pytest -v \
-                                  --junitxml=junit-task-service.xml \
-                                  --cov=app --cov-report=xml:coverage.xml
-                            '''
-                        }
-                    }
-                    post {
-                        always {
-                            junit 'cau3-microservices-cicd/services/task-service/junit-task-service.xml'
-                        }
+                        testService('task-service')
                     }
                 }
 
                 stage('Test api-gateway') {
                     steps {
-                        dir('cau3-microservices-cicd/services/api-gateway') {
-                            sh '''
-                                python3 -m venv .venv
-                                . .venv/bin/activate
-                                pip install --quiet -r requirements-dev.txt
-                                PYTHONPATH=. pytest -v \
-                                  --junitxml=junit-api-gateway.xml \
-                                  --cov=app --cov-report=xml:coverage.xml
-                            '''
-                        }
-                    }
-                    post {
-                        always {
-                            junit 'cau3-microservices-cicd/services/api-gateway/junit-api-gateway.xml'
-                        }
+                        testService('api-gateway')
                     }
                 }
             }
@@ -143,7 +129,9 @@ pipeline {
         stage('Post-Deploy Smoke Test') {
             steps {
                 sh '''
-                    export KUBECONFIG=/tmp/kube/config
+                    if [ -f /tmp/kube/config ]; then
+                        export KUBECONFIG=/tmp/kube/config
+                    fi
                     kubectl -n ${K8S_NAMESPACE} port-forward svc/api-gateway 18080:80 > /tmp/port-forward.log 2>&1 &
                     PF_PID=$!
                     trap "kill $PF_PID 2>/dev/null || true" EXIT

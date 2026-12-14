@@ -1,0 +1,95 @@
+name: "Setup Terraform & AWS S3 Backend"
+description: "Validates required configuration, authenticates to AWS (OIDC or key fallback), installs Terraform, and initializes the S3 remote backend."
+
+inputs:
+  tf_working_dir:
+    required: true
+    type: string
+  tf_version:
+    required: true
+    type: string
+  aws_region:
+    required: true
+    type: string
+  tf_state_bucket:
+    required: true
+    type: string
+  aws_role_arn:
+    required: false
+    default: ""
+    type: string
+  aws_access_key_id:
+    required: false
+    default: ""
+    type: string
+  aws_secret_access_key:
+    required: false
+    default: ""
+    type: string
+  ec2_key_name:
+    required: false
+    default: ""
+    type: string
+  my_ip_cidr:
+    required: false
+    default: ""
+    type: string
+
+runs:
+  using: "composite"
+  steps:
+    - name: Verify required AWS and Terraform configuration
+      shell: bash
+      env:
+        INPUT_TF_STATE_BUCKET: ${{ inputs.tf_state_bucket }}
+        INPUT_AWS_ROLE_ARN: ${{ inputs.aws_role_arn }}
+        INPUT_AWS_ACCESS_KEY_ID: ${{ inputs.aws_access_key_id }}
+        INPUT_EC2_KEY_NAME: ${{ inputs.ec2_key_name }}
+        INPUT_MY_IP_CIDR: ${{ inputs.my_ip_cidr }}
+      run: |
+        if [ -z "$INPUT_TF_STATE_BUCKET" ]; then
+          echo "::error::GitHub Variable TF_STATE_BUCKET is required (see README.md)."
+          exit 1
+        fi
+        if [ -z "$INPUT_AWS_ROLE_ARN" ] && [ -z "$INPUT_AWS_ACCESS_KEY_ID" ]; then
+          echo "::error::Configure either vars.AWS_ROLE_ARN (OIDC) or secrets.AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY."
+          exit 1
+        fi
+        if [ -z "$INPUT_EC2_KEY_NAME" ]; then
+          echo "::error::GitHub Secret EC2_KEY_NAME is required (see README.md)."
+          exit 1
+        fi
+        if [ -n "$INPUT_MY_IP_CIDR" ]; then
+          echo "TF_VAR_my_ip_cidr=$INPUT_MY_IP_CIDR" >> "$GITHUB_ENV"
+        fi
+
+    - name: Configure AWS Credentials (OIDC)
+      if: inputs.aws_role_arn != ''
+      uses: aws-actions/configure-aws-credentials@v4
+      with:
+        role-to-assume: ${{ inputs.aws_role_arn }}
+        aws-region: ${{ inputs.aws_region }}
+
+    - name: Configure AWS Credentials (Access Keys Fallback)
+      if: inputs.aws_role_arn == ''
+      uses: aws-actions/configure-aws-credentials@v4
+      with:
+        aws-access-key-id: ${{ inputs.aws_access_key_id }}
+        aws-secret-access-key: ${{ inputs.aws_secret_access_key }}
+        aws-region: ${{ inputs.aws_region }}
+
+    - name: Setup Terraform
+      uses: hashicorp/setup-terraform@v3
+      with:
+        terraform_version: ${{ inputs.tf_version }}
+
+    - name: Terraform Init (S3 Remote Backend)
+      shell: bash
+      working-directory: ${{ inputs.tf_working_dir }}
+      run: |
+        terraform init -input=false \
+          -backend-config="bucket=${{ inputs.tf_state_bucket }}" \
+          -backend-config="key=cau1/terraform.tfstate" \
+          -backend-config="region=${{ inputs.aws_region }}" \
+          -backend-config="encrypt=true" \
+          -backend-config="use_lockfile=true"

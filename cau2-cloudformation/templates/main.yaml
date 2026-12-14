@@ -34,12 +34,14 @@ Parameters:
     AllowedValues:
       - t3.micro
       - t3.small
-      - t2.micro
-    Description: EC2 instance type for bastion and private host
+      - t3.medium
+    Description: EBS-optimized EC2 instance type for bastion and private host
 
 Resources:
   VpcStack:
     Type: AWS::CloudFormation::Stack
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
     Properties:
       TemplateURL: nested/vpc.yaml
       Parameters:
@@ -47,6 +49,8 @@ Resources:
 
   NatStack:
     Type: AWS::CloudFormation::Stack
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
     Properties:
       TemplateURL: nested/nat.yaml
       Parameters:
@@ -55,6 +59,8 @@ Resources:
 
   RouteTablesStack:
     Type: AWS::CloudFormation::Stack
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
     Properties:
       TemplateURL: nested/route-tables.yaml
       Parameters:
@@ -67,6 +73,8 @@ Resources:
 
   SecurityGroupsStack:
     Type: AWS::CloudFormation::Stack
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
     Properties:
       TemplateURL: nested/security-groups.yaml
       Parameters:
@@ -77,6 +85,8 @@ Resources:
 
   Ec2Stack:
     Type: AWS::CloudFormation::Stack
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
     DependsOn: RouteTablesStack
     Properties:
       TemplateURL: nested/ec2.yaml
