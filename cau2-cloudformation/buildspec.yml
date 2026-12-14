@@ -1,0 +1,54 @@
+version: 0.2
+
+phases:
+  install:
+    runtime-versions:
+      python: 3.11
+    commands:
+      - echo "[Phase 1/3 - Install] Installing cfn-lint and taskcat..."
+      - pip install --quiet --upgrade pip
+      - pip install --quiet cfn-lint taskcat
+
+  pre_build:
+    commands:
+      - cd "${CODEBUILD_SRC_DIR}/cau2-cloudformation"
+      - echo "[Phase 2/3 - IaC Compliance Gate] Running cfn-lint on all CloudFormation templates..."
+      - cfn-lint pipeline-bootstrap.yaml
+      - cfn-lint templates/main.yaml templates/nested/*.yaml
+      - echo "[Phase 2/3 - IaC Compliance Gate] Validating parent & bootstrap syntax with AWS CLI..."
+      - aws cloudformation validate-template --template-body file://pipeline-bootstrap.yaml > /dev/null
+      - aws cloudformation validate-template --template-body file://templates/main.yaml > /dev/null
+      - echo "[Phase 2/3 - IaC Compliance Gate] Running Taskcat end-to-end deploy test in ap-southeast-2..."
+      - taskcat test run
+
+  build:
+    commands:
+      - cd "${CODEBUILD_SRC_DIR}/cau2-cloudformation"
+      - echo "[Phase 3/3 - Package] Packaging nested CloudFormation templates to s3://${ARTIFACT_BUCKET}..."
+      - >
+        aws cloudformation package
+        --template-file templates/main.yaml
+        --s3-bucket "${ARTIFACT_BUCKET}"
+        --s3-prefix cfn-nested
+        --output-template-file packaged-template.yaml
+      - echo "[Phase 3/3 - Package] Generating CodePipeline TemplateConfiguration JSON..."
+      - |
+        python3 - <<'EOF'
+        import json, os
+        params_path = "params/prod-params.json"
+        with open(params_path, "r", encoding="utf-8") as f:
+            cfg = json.load(f)
+        if os.environ.get("ALLOWED_SSH_CIDR"):
+            cfg["Parameters"]["PrimaryIpCidr"] = os.environ["ALLOWED_SSH_CIDR"]
+        if os.environ.get("BASELINE_KEY_NAME"):
+            cfg["Parameters"]["KeyName"] = os.environ["BASELINE_KEY_NAME"]
+        with open("prod-params.json", "w", encoding="utf-8") as f:
+            json.dump(cfg, f, indent=2)
+        EOF
+
+artifacts:
+  base-directory: cau2-cloudformation
+  files:
+    - packaged-template.yaml
+    - prod-params.json
+  discard-paths: yes

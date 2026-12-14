@@ -1,0 +1,6 @@
+# Copy to backend.hcl and replace with your bootstrapped S3 bucket name.
+bucket       = "nt548-lab2-tfstate-<account-id>"
+key          = "cau1/terraform.tfstate"
+region       = "ap-southeast-2"
+encrypt      = true
+use_lockfile = true

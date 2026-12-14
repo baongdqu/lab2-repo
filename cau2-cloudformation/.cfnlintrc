@@ -1,0 +1,5 @@
+regions:
+  - ap-southeast-2
+include_checks:
+  - I
+ignore_checks: []

@@ -1,0 +1,16 @@
+project:
+  name: nt548-lab2-baseline
+  regions:
+    - ap-southeast-2
+  s3_regional_buckets: true
+  template: templates/main.yaml
+tests:
+  baseline-ap-southeast-2:
+    parameters:
+      Name: tcat-lab2
+      PrimaryIpCidr: 203.0.113.10/32
+      SecondaryIpCidr: ""
+      KeyName: ""
+      InstanceType: t3.micro
+    regions:
+      - ap-southeast-2
