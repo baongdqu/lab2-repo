@@ -16,7 +16,6 @@ pipeline {
     agent any
 
     options {
-        timestamps()
         disableConcurrentBuilds()
     }
 
@@ -104,11 +103,17 @@ pipeline {
         stage('Deploy to Kubernetes') {
             steps {
                 sh '''
-                    # When running inside Docker Desktop container, rewrite 127.0.0.1 kubeconfig to kubernetes.docker.internal.
+                    # When running inside Docker Desktop container, rewrite 127.0.0.1/localhost kubeconfig.
+                    # Try kubernetes.docker.internal (kubeadm) first, then host.docker.internal + tls-server-name=kubernetes (kind).
                     mkdir -p /tmp/kube
                     if [ -f /root/.kube/config ]; then
                         sed 's#https://127.0.0.1:#https://kubernetes.docker.internal:#g; s#https://localhost:#https://kubernetes.docker.internal:#g' /root/.kube/config > /tmp/kube/config
                         export KUBECONFIG=/tmp/kube/config
+                        if ! kubectl --request-timeout=5s get nodes >/dev/null 2>&1; then
+                            sed 's#https://127.0.0.1:#https://host.docker.internal:#g; s#https://localhost:#https://host.docker.internal:#g' /root/.kube/config > /tmp/kube/config
+                            CLUSTER_NAME=$(kubectl config view -o jsonpath='{.clusters[0].name}')
+                            kubectl config set-cluster "${CLUSTER_NAME}" --tls-server-name=kubernetes >/dev/null
+                        fi
                     fi
 
                     kubectl apply -f cau3-microservices-cicd/k8s/namespace.yaml
@@ -147,7 +152,7 @@ pipeline {
                     curl -fsS http://127.0.0.1:18080/ready | grep -q '"upstream":"ok"'
                     curl -fsS -X POST http://127.0.0.1:18080/api/tasks \
                       -H 'Content-Type: application/json' \
-                      -d "{\"title\":\"Smoke Test Build ${BUILD_NUMBER}\",\"owner\":\"jenkins\"}" | grep -q "Smoke Test Build ${BUILD_NUMBER}"
+                      -d '{"title":"Smoke Test Build '"${BUILD_NUMBER}"'","owner":"jenkins"}' | grep -q "Smoke Test Build ${BUILD_NUMBER}"
                     curl -fsS http://127.0.0.1:18080/ | grep -q "Smoke Test Build ${BUILD_NUMBER}"
                     echo "Post-deploy smoke verification passed!"
                 '''

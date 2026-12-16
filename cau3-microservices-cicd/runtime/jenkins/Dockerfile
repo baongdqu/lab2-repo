@@ -29,7 +29,7 @@ RUN curl -fsSL "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/$(dpkg --
     && chmod +x /usr/local/bin/kubectl
 
 # Install Trivy
-ARG TRIVY_VERSION=0.58.1
+ARG TRIVY_VERSION=0.77.0
 RUN ARCH=$(dpkg --print-architecture) \
     && if [ "$ARCH" = "amd64" ]; then TRIVY_ARCH="Linux-64bit"; else TRIVY_ARCH="Linux-ARM64"; fi \
     && curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_${TRIVY_ARCH}.tar.gz" \
