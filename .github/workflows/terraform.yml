@@ -1,0 +1,192 @@
+name: "Cau 1 - Terraform CI/CD & Checkov Gate"
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "cau1-terraform/**"
+      - ".github/workflows/terraform.yml"
+      - ".github/actions/terraform-aws-init/**"
+  push:
+    branches: [main]
+    paths:
+      - "cau1-terraform/**"
+      - ".github/workflows/terraform.yml"
+      - ".github/actions/terraform-aws-init/**"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Terraform workflow action to run"
+        required: true
+        default: "plan"
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  TF_WORKING_DIR: cau1-terraform
+  AWS_REGION: ap-southeast-2
+  TF_VERSION: "1.10.5"
+
+jobs:
+  validate-and-scan:
+    name: Format, Validate & Checkov Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Terraform Format Check
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform fmt -check -recursive
+
+      - name: Terraform Init (Validation Mode)
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform init -backend=false -input=false
+
+      - name: Terraform Validate
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform validate
+
+      - name: Setup Python for Checkov
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Checkov
+        run: pip install --quiet checkov
+
+      - name: Run Checkov IaC Compliance Gate
+        id: checkov
+        run: |
+          set -o pipefail
+          checkov -d "${{ env.TF_WORKING_DIR }}" --framework terraform --compact -o cli -o github_failed_only | tee checkov-report.txt
+        continue-on-error: false
+
+      - name: Publish Checkov Summary
+        if: always()
+        run: |
+          echo "### Checkov IaC Compliance Gate" >> "$GITHUB_STEP_SUMMARY"
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          cat checkov-report.txt >> "$GITHUB_STEP_SUMMARY" || echo "Checkov report unavailable" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+  plan:
+    name: Terraform Plan
+    needs: validate-and-scan
+    if: github.event_name != 'workflow_dispatch' || inputs.action != 'destroy'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform & AWS S3 Backend
+        uses: ./.github/actions/terraform-aws-init
+        with:
+          tf_working_dir: ${{ env.TF_WORKING_DIR }}
+          tf_version: ${{ env.TF_VERSION }}
+          aws_region: ${{ env.AWS_REGION }}
+          tf_state_bucket: ${{ vars.TF_STATE_BUCKET }}
+          aws_role_arn: ${{ vars.AWS_ROLE_ARN }}
+          aws_access_key_id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws_secret_access_key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          ec2_key_name: ${{ secrets.EC2_KEY_NAME }}
+          my_ip_cidr: ${{ secrets.MY_IP_CIDR }}
+
+      - name: Terraform Plan
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        env:
+          TF_VAR_region: ${{ env.AWS_REGION }}
+          TF_VAR_key_name: ${{ secrets.EC2_KEY_NAME }}
+        run: terraform plan -input=false -no-color -out=tfplan
+
+      - name: Upload Terraform Plan Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cau1-tfplan
+          path: ${{ env.TF_WORKING_DIR }}/tfplan
+          retention-days: 1
+
+  apply:
+    name: Terraform Apply
+    needs: plan
+    if: >
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && inputs.action == 'apply')
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform & AWS S3 Backend
+        uses: ./.github/actions/terraform-aws-init
+        with:
+          tf_working_dir: ${{ env.TF_WORKING_DIR }}
+          tf_version: ${{ env.TF_VERSION }}
+          aws_region: ${{ env.AWS_REGION }}
+          tf_state_bucket: ${{ vars.TF_STATE_BUCKET }}
+          aws_role_arn: ${{ vars.AWS_ROLE_ARN }}
+          aws_access_key_id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws_secret_access_key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          ec2_key_name: ${{ secrets.EC2_KEY_NAME }}
+          my_ip_cidr: ${{ secrets.MY_IP_CIDR }}
+
+      - name: Download Terraform Plan Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: cau1-tfplan
+          path: ${{ env.TF_WORKING_DIR }}
+
+      - name: Terraform Apply
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform apply -input=false -auto-approve tfplan
+
+      - name: Publish Baseline Outputs to Job Summary
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: |
+          echo "### Baseline Infrastructure Outputs (Cau 1)" >> "$GITHUB_STEP_SUMMARY"
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          terraform output >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+  destroy:
+    name: Terraform Destroy
+    needs: validate-and-scan
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'destroy'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform & AWS S3 Backend
+        uses: ./.github/actions/terraform-aws-init
+        with:
+          tf_working_dir: ${{ env.TF_WORKING_DIR }}
+          tf_version: ${{ env.TF_VERSION }}
+          aws_region: ${{ env.AWS_REGION }}
+          tf_state_bucket: ${{ vars.TF_STATE_BUCKET }}
+          aws_role_arn: ${{ vars.AWS_ROLE_ARN }}
+          aws_access_key_id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws_secret_access_key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          ec2_key_name: ${{ secrets.EC2_KEY_NAME }}
+          my_ip_cidr: ${{ secrets.MY_IP_CIDR }}
+
+      - name: Terraform Destroy
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        env:
+          TF_VAR_region: ${{ env.AWS_REGION }}
+          TF_VAR_key_name: ${{ secrets.EC2_KEY_NAME }}
+        run: terraform destroy -input=false -auto-approve

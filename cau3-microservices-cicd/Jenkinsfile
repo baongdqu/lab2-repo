@@ -1,0 +1,162 @@
+def testService(String serviceName) {
+    dir("cau3-microservices-cicd/services/${serviceName}") {
+        sh """
+            python3 -m venv .venv
+            . .venv/bin/activate
+            pip install --quiet -r requirements-dev.txt
+            PYTHONPATH=. pytest -v \\
+              --junitxml=junit-${serviceName}.xml \\
+              --cov=app --cov-report=xml:coverage.xml
+        """
+    }
+    junit "cau3-microservices-cicd/services/${serviceName}/junit-${serviceName}.xml"
+}
+
+pipeline {
+    agent any
+
+    options {
+        disableConcurrentBuilds()
+    }
+
+    parameters {
+        booleanParam(
+            name: 'FAIL_ON_TRIVY_HIGH',
+            defaultValue: true,
+            description: 'Fail pipeline if Trivy finds unfixed HIGH or CRITICAL vulnerabilities'
+        )
+    }
+
+    environment {
+        IMAGE_TAG = "${env.BUILD_NUMBER}"
+        TASK_IMAGE = "nt548/task-service"
+        GATEWAY_IMAGE = "nt548/api-gateway"
+        K8S_NAMESPACE = "nt548-lab2"
+        SONAR_SCANNER_OPTS = "-Dproject.settings=cau3-microservices-cicd/sonar-project.properties"
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Test Microservices') {
+            parallel {
+                stage('Test task-service') {
+                    steps {
+                        testService('task-service')
+                    }
+                }
+
+                stage('Test api-gateway') {
+                    steps {
+                        testService('api-gateway')
+                    }
+                }
+            }
+        }
+
+        stage('SonarQube Scan & Quality Gate') {
+            steps {
+                withSonarQubeEnv('sonarqube') {
+                    sh '''
+                        sonar-scanner \
+                          -Dproject.settings=cau3-microservices-cicd/sonar-project.properties \
+                          -Dsonar.projectVersion=${BUILD_NUMBER}
+                    '''
+                }
+                timeout(time: 5, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
+            }
+        }
+
+        stage('Build Container Images') {
+            steps {
+                sh '''
+                    docker build -t ${TASK_IMAGE}:${IMAGE_TAG} -t ${TASK_IMAGE}:latest cau3-microservices-cicd/services/task-service
+                    docker build -t ${GATEWAY_IMAGE}:${IMAGE_TAG} -t ${GATEWAY_IMAGE}:latest cau3-microservices-cicd/services/api-gateway
+                '''
+            }
+        }
+
+        stage('Trivy Security Scan') {
+            steps {
+                sh '''
+                    EXIT_CODE=0
+                    if [ "${FAIL_ON_TRIVY_HIGH}" = "true" ]; then EXIT_CODE=1; fi
+
+                    echo "=== Trivy Filesystem Scan ==="
+                    trivy fs --severity HIGH,CRITICAL --exit-code 0 cau3-microservices-cicd/services
+
+                    echo "=== Trivy Image Scan: ${TASK_IMAGE}:${IMAGE_TAG} ==="
+                    trivy image --ignore-unfixed --severity HIGH,CRITICAL --exit-code ${EXIT_CODE} ${TASK_IMAGE}:${IMAGE_TAG}
+
+                    echo "=== Trivy Image Scan: ${GATEWAY_IMAGE}:${IMAGE_TAG} ==="
+                    trivy image --ignore-unfixed --severity HIGH,CRITICAL --exit-code ${EXIT_CODE} ${GATEWAY_IMAGE}:${IMAGE_TAG}
+                '''
+            }
+        }
+
+        stage('Deploy to Kubernetes') {
+            steps {
+                sh '''
+                    # When running inside Docker Desktop container, rewrite 127.0.0.1/localhost kubeconfig.
+                    # Try kubernetes.docker.internal (kubeadm) first, then host.docker.internal + tls-server-name=kubernetes (kind).
+                    mkdir -p /tmp/kube
+                    if [ -f /root/.kube/config ]; then
+                        sed 's#https://127.0.0.1:#https://kubernetes.docker.internal:#g; s#https://localhost:#https://kubernetes.docker.internal:#g' /root/.kube/config > /tmp/kube/config
+                        export KUBECONFIG=/tmp/kube/config
+                        if ! kubectl --request-timeout=5s get nodes >/dev/null 2>&1; then
+                            sed 's#https://127.0.0.1:#https://host.docker.internal:#g; s#https://localhost:#https://host.docker.internal:#g' /root/.kube/config > /tmp/kube/config
+                            CLUSTER_NAME=$(kubectl config view -o jsonpath='{.clusters[0].name}')
+                            kubectl config set-cluster "${CLUSTER_NAME}" --tls-server-name=kubernetes >/dev/null
+                        fi
+                    fi
+
+                    kubectl apply -f cau3-microservices-cicd/k8s/namespace.yaml
+                    kubectl apply -f cau3-microservices-cicd/k8s/configmap.yaml
+                    kubectl apply -f cau3-microservices-cicd/k8s/task-service.yaml
+                    kubectl apply -f cau3-microservices-cicd/k8s/api-gateway.yaml
+
+                    kubectl -n ${K8S_NAMESPACE} set image deployment/task-service task-service=${TASK_IMAGE}:${IMAGE_TAG}
+                    kubectl -n ${K8S_NAMESPACE} set image deployment/api-gateway api-gateway=${GATEWAY_IMAGE}:${IMAGE_TAG}
+
+                    kubectl -n ${K8S_NAMESPACE} rollout status deployment/task-service --timeout=120s
+                    kubectl -n ${K8S_NAMESPACE} rollout status deployment/api-gateway --timeout=120s
+                    kubectl -n ${K8S_NAMESPACE} get pods,svc
+                '''
+            }
+        }
+
+        stage('Post-Deploy Smoke Test') {
+            steps {
+                sh '''
+                    if [ -f /tmp/kube/config ]; then
+                        export KUBECONFIG=/tmp/kube/config
+                    fi
+                    kubectl -n ${K8S_NAMESPACE} port-forward svc/api-gateway 18080:80 > /tmp/port-forward.log 2>&1 &
+                    PF_PID=$!
+                    trap "kill $PF_PID 2>/dev/null || true" EXIT
+
+                    for i in $(seq 1 15); do
+                        if curl -fsS http://127.0.0.1:18080/ready; then
+                            break
+                        fi
+                        sleep 2
+                    done
+
+                    curl -fsS http://127.0.0.1:18080/health | grep -q '"status":"ok"'
+                    curl -fsS http://127.0.0.1:18080/ready | grep -q '"upstream":"ok"'
+                    curl -fsS -X POST http://127.0.0.1:18080/api/tasks \
+                      -H 'Content-Type: application/json' \
+                      -d '{"title":"Smoke Test Build '"${BUILD_NUMBER}"'","owner":"jenkins"}' | grep -q "Smoke Test Build ${BUILD_NUMBER}"
+                    curl -fsS http://127.0.0.1:18080/ | grep -q "Smoke Test Build ${BUILD_NUMBER}"
+                    echo "Post-deploy smoke verification passed!"
+                '''
+            }
+        }
+    }
+}

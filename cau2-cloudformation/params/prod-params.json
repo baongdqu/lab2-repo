@@ -1,0 +1,9 @@
+{
+  "Parameters": {
+    "Name": "lab2-cfn",
+    "PrimaryIpCidr": "203.0.113.10/32",
+    "SecondaryIpCidr": "",
+    "KeyName": "",
+    "InstanceType": "t3.micro"
+  }
+}

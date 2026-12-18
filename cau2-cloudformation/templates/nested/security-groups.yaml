@@ -1,0 +1,82 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: NT548 Lab 2 - Bastion Public SG and Private Instance SG
+
+Parameters:
+  Name:
+    Type: String
+    Default: lab2-cfn
+    Description: Resource naming prefix
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: VPC ID
+  PrimaryIpCidr:
+    Type: String
+    Default: 203.0.113.10/32
+    Description: Primary trusted /32 IPv4 CIDR allowed to SSH into bastion
+  SecondaryIpCidr:
+    Type: String
+    Default: ''
+    Description: Optional second trusted /32 IPv4 CIDR allowed to SSH into bastion
+
+Conditions:
+  HasSecondaryIp: !Not [!Equals [!Ref SecondaryIpCidr, '']]
+
+Resources:
+  PublicSG:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: !Sub '${Name}-public-sg'
+      GroupDescription: Allow SSH inbound only from trusted student /32 CIDRs
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - Description: SSH from primary trusted IP
+          IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: !Ref PrimaryIpCidr
+      SecurityGroupEgress:
+        - Description: Allow all outbound traffic from bastion
+          IpProtocol: '-1'
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: !Sub '${Name}-public-sg'
+
+  PublicSGSecondarySshIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: HasSecondaryIp
+    Properties:
+      GroupId: !Ref PublicSG
+      Description: SSH from secondary trusted IP
+      IpProtocol: tcp
+      FromPort: 22
+      ToPort: 22
+      CidrIp: !Ref SecondaryIpCidr
+
+  PrivateSG:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: !Sub '${Name}-private-sg'
+      GroupDescription: Allow SSH inbound only from the bastion security group
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - Description: SSH from bastion SG only
+          IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          SourceSecurityGroupId: !Ref PublicSG
+      SecurityGroupEgress:
+        - Description: Allow all outbound traffic via NAT Gateway
+          IpProtocol: '-1'
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: !Sub '${Name}-private-sg'
+
+Outputs:
+  PublicSecurityGroupId:
+    Description: Bastion security group ID
+    Value: !Ref PublicSG
+  PrivateSecurityGroupId:
+    Description: Private instance security group ID
+    Value: !Ref PrivateSG
